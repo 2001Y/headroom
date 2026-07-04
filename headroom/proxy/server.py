@@ -624,6 +624,10 @@ class HeadroomProxy(
         # Stateless: keep TOIN learning in-memory; never touch toin.json.
         _apply_stateless_persistence(self.config)
         pipeline_extensions = list(config.pipeline_extensions or [])
+        if config.visual_context_enabled:
+            from headroom.visual_context import VisualContextExtension
+
+            pipeline_extensions.append(VisualContextExtension.from_config(config))
         probe_recorder = probe_recorder_from_env()
         if probe_recorder is not None:
             pipeline_extensions.append(probe_recorder)
@@ -4185,6 +4189,16 @@ def _proxy_config_from_env() -> ProxyConfig:
         disable_kompress_openai=_get_env_optional_bool("HEADROOM_DISABLE_KOMPRESS_OPENAI"),
         force_kompress_all=_get_env_bool("HEADROOM_FORCE_KOMPRESS_ALL", False),
         lossless=_get_env_bool("HEADROOM_LOSSLESS", False),
+        visual_context_enabled=(
+            _get_env_bool("HEADROOM_VISUAL_CONTEXT", False)
+            or _get_env_bool("HEADROOM_VISUAL_CONTEXT_ENABLED", False)
+        ),
+        visual_context_min_chars=_get_env_int("HEADROOM_VISUAL_CONTEXT_MIN_CHARS", 2_000),
+        visual_context_max_pages_per_unit=_get_env_int(
+            "HEADROOM_VISUAL_CONTEXT_MAX_PAGES", 4
+        ),
+        visual_context_detail=_get_env_str("HEADROOM_VISUAL_CONTEXT_DETAIL", "high"),
+        visual_context_workspace_dir=os.environ.get("HEADROOM_VISUAL_CONTEXT_DIR"),
         max_connections=_get_env_int("HEADROOM_MAX_CONNECTIONS", 500),
         max_keepalive_connections=_get_env_int("HEADROOM_MAX_KEEPALIVE", 100),
         keepalive_expiry=_get_env_float("HEADROOM_KEEPALIVE_EXPIRY", 90.0),
@@ -4690,6 +4704,38 @@ if __name__ == "__main__":
         ),
     )
     parser.add_argument(
+        "--visual-context",
+        action="store_true",
+        help=(
+            "After normal text compression, render long remaining context/tool "
+            "outputs as raw-backed image inputs. Also settable via "
+            "HEADROOM_VISUAL_CONTEXT=1."
+        ),
+    )
+    parser.add_argument(
+        "--visual-context-min-chars",
+        type=int,
+        default=2_000,
+        help="Minimum text characters before visual context rendering (default: 2000).",
+    )
+    parser.add_argument(
+        "--visual-context-max-pages",
+        type=int,
+        default=4,
+        help="Maximum rendered image pages per text unit (default: 4).",
+    )
+    parser.add_argument(
+        "--visual-context-detail",
+        choices=["low", "high", "auto"],
+        default="high",
+        help="Provider image detail hint for visual context images (default: high).",
+    )
+    parser.add_argument(
+        "--visual-context-dir",
+        default=None,
+        help="Directory for raw-backed visual context artifacts (default: ~/.headroom/visual-context).",
+    )
+    parser.add_argument(
         "--exclude-tools",
         default=None,
         help="Comma-separated tool names whose output is never compressed, "
@@ -4771,6 +4817,11 @@ if __name__ == "__main__":
         "HEADROOM_FORCE_KOMPRESS_ALL", False
     )
     lossless = getattr(args, "lossless", False) or _get_env_bool("HEADROOM_LOSSLESS", False)
+    visual_context_enabled = (
+        getattr(args, "visual_context", False)
+        or _get_env_bool("HEADROOM_VISUAL_CONTEXT", False)
+        or _get_env_bool("HEADROOM_VISUAL_CONTEXT_ENABLED", False)
+    )
 
     # Set OpenRouter API key from CLI if provided
     if hasattr(args, "openrouter_api_key") and args.openrouter_api_key:
@@ -4827,6 +4878,20 @@ if __name__ == "__main__":
         disable_kompress_openai=disable_kompress_openai,
         force_kompress_all=force_kompress_all,
         lossless=lossless,
+        visual_context_enabled=visual_context_enabled,
+        visual_context_min_chars=_get_env_int(
+            "HEADROOM_VISUAL_CONTEXT_MIN_CHARS", args.visual_context_min_chars
+        ),
+        visual_context_max_pages_per_unit=_get_env_int(
+            "HEADROOM_VISUAL_CONTEXT_MAX_PAGES", args.visual_context_max_pages
+        ),
+        visual_context_detail=_get_env_str(
+            "HEADROOM_VISUAL_CONTEXT_DETAIL", args.visual_context_detail
+        ),
+        visual_context_workspace_dir=_get_env_str(
+            "HEADROOM_VISUAL_CONTEXT_DIR", args.visual_context_dir or ""
+        )
+        or None,
         # Connection pool settings
         max_connections=_get_env_int("HEADROOM_MAX_CONNECTIONS", args.max_connections),
         max_keepalive_connections=_get_env_int("HEADROOM_MAX_KEEPALIVE", args.max_keepalive),

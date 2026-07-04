@@ -182,6 +182,16 @@ class ProxyConfig:
 
     lossless: bool = False  # CLI: --lossless; env: HEADROOM_LOSSLESS=1. No-CCR mode: compress without any retrieval marker.
 
+    # Visual context compression: after normal text compression, render long
+    # remaining text/tool-output units as raw-backed images for vision-token
+    # ingestion. Disabled by default; enable with --visual-context or
+    # HEADROOM_VISUAL_CONTEXT=1.
+    visual_context_enabled: bool = False
+    visual_context_min_chars: int = 2_000
+    visual_context_max_pages_per_unit: int = 4
+    visual_context_detail: str = "high"
+    visual_context_workspace_dir: str | None = None
+
     # Code graph live watcher (triggers incremental reindex on file changes)
     code_graph_watcher: bool = False
 
